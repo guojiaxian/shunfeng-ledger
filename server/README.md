@@ -166,7 +166,19 @@ SELECT rev, updated_at FROM meta;                                               
 
 ## 8. 日常更新（git pull 部署）
 
-开发端提交并推送后，服务器上一条命令完成发布：
+推荐使用一键部署脚本（自动拉取、检查/修复依赖、重启并自检）：
+
+```bash
+sudo /root/applications/shunfeng-ledger/server/scripts/deploy.sh
+```
+
+脚本逻辑：
+1. `git fetch` 检测远端更新，工作区干净时执行 `git pull --ff-only`；
+2. 检查 venv、uvicorn、`requirements.txt`，缺失或失效时自动安装或重建；
+3. 检查 systemd 单元与 `SHUNFENG_TOKEN` 配置；
+4. 重启服务，轮询 `/api/health`，并检查无令牌访问 `/api/data` 返回 401。
+
+也可以手动执行：
 
 ```bash
 cd /root/applications/shunfeng-ledger && git pull && server/scripts/restart.sh
