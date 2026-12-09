@@ -2089,7 +2089,7 @@
    数据持久化: localStorage
    ============================================================ */
 
-const APP_VERSION = '3.0.1';          // 与 build.gradle.kts 中 versionName 同步
+const APP_VERSION = '3.0.2';          // 与 build.gradle.kts 中 versionName 同步
 const STORE_KEY = 'shunfeng_ledger_v2';
 
 const PF_META = {
@@ -2206,6 +2206,7 @@ async function syncFlush(){
     await syncPushNow();
   }finally{
     syncBusy = false;
+    renderSyncStatus();   // finally 之后再刷新，避免状态停留在「同步中」
   }
 }
 async function syncPushNow(){
@@ -2228,10 +2229,12 @@ async function syncPushNow(){
     syncSaveSnapshot(rev, merged);
     syncState.dirty = false; syncState.lastErr = ''; syncState.lastSyncAt = Date.now(); syncState.retryStep = 0;
     saveSyncMeta(); renderSyncStatus();
+    return true;
   }catch(e){
     syncState.lastErr = (e && e.message) || String(e);
     saveSyncMeta(); renderSyncStatus();
     syncScheduleRetry();
+    return false;
   }
 }
 function syncScheduleRetry(){
@@ -2252,7 +2255,10 @@ async function syncPull(manual){
     if(manual) toast('请先在下方填写服务器地址与访问令牌', 'err');
     return;
   }
-  if(syncBusy) return;
+  if(syncBusy){
+    if(manual) toast('正在同步，请稍候…');
+    return;
+  }
   syncBusy = true;
   try{
     if(syncRetryTimer){ clearTimeout(syncRetryTimer); syncRetryTimer = null; }
@@ -2266,7 +2272,12 @@ async function syncPull(manual){
       syncSaveSnapshot(remote.rev, syncEmptyBlob());
       if(syncHasData(local)){
         syncState.dirty = true; saveSyncMeta();
-        await syncPushNow();
+        const ok = await syncPushNow();
+        if(!ok){
+          // syncPushNow 已记录错误并安排重试，这里不再重复安排
+          if(manual) toast('同步失败：' + (syncState.lastErr || '推送失败'), 'err');
+          return;
+        }
       }
     } else if(syncState.dirty || !syncSnap){
       // 本地有未推送变更，或本机从未同步过 → 三方合并后推送
@@ -2291,6 +2302,7 @@ async function syncPull(manual){
     else syncScheduleRetry();
   }finally{
     syncBusy = false;
+    renderSyncStatus();   // finally 之后再刷新，避免状态停留在「同步中」
   }
 }
 
