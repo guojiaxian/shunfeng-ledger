@@ -32,8 +32,19 @@ jobs:
         run: chmod +x gradlew
 
       # 使用环境变量注入签名信息（密码不写入仓库）
-      # 在 GitHub 仓库 Settings -> Secrets 中配置 SHUNFENG_STORE_PASSWORD / SHUNFENG_KEY_PASSWORD，
-      # 并在本地配置 ~/.gradle/gradle.properties 中提供同名属性
+      # 在 GitHub 仓库 Settings -> Secrets 中配置：
+      #   SHUNFENG_KEYSTORE_BASE64（release.jks 的 base64，命令：base64 -w0 app/release.jks）
+      #   SHUNFENG_STORE_PASSWORD / SHUNFENG_KEY_PASSWORD
+      - name: Restore signing keystore
+        run: |
+          if [ -z "$SHUNFENG_KEYSTORE_BASE64" ]; then
+            echo "::error::缺少 secrets.SHUNFENG_KEYSTORE_BASE64（release.jks 的 base64）"
+            exit 1
+          fi
+          echo "$SHUNFENG_KEYSTORE_BASE64" | base64 -d > app/release.jks
+        env:
+          SHUNFENG_KEYSTORE_BASE64: ${{ secrets.SHUNFENG_KEYSTORE_BASE64 }}
+
       - name: Build Release APK
         run: ./gradlew assembleRelease
         env:

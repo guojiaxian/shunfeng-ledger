@@ -9,9 +9,9 @@
 ![targetSdk](https://img.shields.io/badge/targetSdk-34-6B9E5E.svg?style=flat-square)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-7F52FF.svg?style=flat-square)](https://kotlinlang.org)
 [![AGP](https://img.shields.io/badge/AGP-8.5.2-3DDC84.svg?style=flat-square)](https://developer.android.com/build/releases/gradle-plugin)
-[![Release](https://img.shields.io/github/v/release/YOUR_ORG/shunfeng-ledger?style=flat-square&label=Release)](https://github.com/YOUR_ORG/shunfeng-ledger/releases)
+[![Release](https://img.shields.io/github/v/release/guojiaxian/shunfeng-ledger?style=flat-square&label=Release)](https://github.com/guojiaxian/shunfeng-ledger/releases)
 
-*纯本地记账 · 数据不落服务器 · 支持桌面小组件*
+*本地优先 · 可选云同步 · 支持桌面小组件*
 
 </div>
 
@@ -21,25 +21,27 @@
 
 「顺风·账本」是一款为网约车 / 顺风车司机打造的轻量记账工具。司机每天会接到大量平台订单（滴滴、高德等），逐笔手动登记耗时费力。本应用通过 **智能大模型识别订单截图**，自动提取车费、时间、起终点、人数、拼座 / 独享等信息并一键入账，同时提供 **里程 / 耗时估算** 与丰富的 **经营数据统计**。
 
-应用采用 **原生 Android + WebView(H5) 混合架构**，原生侧负责 OCR 文本识别与桌面小组件，H5 侧负责业务逻辑与界面交互。
+应用采用 **原生 Android + WebView(H5) 混合架构**，原生侧负责 WebView 容器、文件导入与桌面小组件，H5 侧负责业务逻辑与界面交互；v3.0.0 起支持可选的 FastAPI + SQLite 云端同步。
 
-- ✅ **纯本地存储**：全部数据保存在设备 `localStorage`，不上传任何服务器。
-- ✅ **AI 驱动录入**：拍照 / 截图即可自动识别订单，无需手动填写。
+- ✅ **本地优先**：读写先落设备 `localStorage`，断网可用；配置云同步后自动对齐多端数据。
+- ✅ **AI 驱动录入**：拍照 / 截图即可由视觉大模型自动识别订单，无需手动填写。
 - ✅ **经营统计**：收入、利润、客单价、里程、时长等多维度可视化。
 
 ## ✨ 功能特性
 
 | 模块 | 说明 |
 |------|------|
-| 📷 **智能识别** | 识别订单截图，自动提取时间、起终点、人数、车费、拼座/独享、奖励车费等 |
-| 🧭 **里程估算** | 识路大模型根据起终点与时间计算开车里程、开车耗时（高峰自动标注） |
+| 📷 **智能识别** | 视觉大模型识别订单截图，自动提取时间、起终点、人数、车费、拼座/独享、奖励车费等 |
+| 🧭 **里程估算** | 按起终点调用百度/高德地图真实路网，计算驾车里程与耗时（支持同名地点候选） |
 | ⚡ **一键入账** | 识别结果需经一次确认即可入账，支持手动增改删 |
 | 👤 **首页看板** | 今日订单、今日收入、起终点、类型（拼座/独享）、人数分层展示 |
 | 📊 **数据统计** | 总收入、总利润、客单价、总里程、总单数、总天数；独享/拼座占比、里程与耗时分布 |
 | 🗓️ **日历视图** | 按日查看历史订单与每日明细 |
+| 🧭 **出行足迹** | 出行路网、常去地点词云、黄金线路榜、跨区流向、时刻热力、里程单价散点 |
+| ☁️ **云端同步** | 订单、地点缓存与地点合并可同步到自建服务端，多端自动合并 |
 | 🖥️ **桌面小组件** | 无解锁即可查看今日收入、单数与最近订单列表 |
-| 🧩 **灵活配置** | 识图 / 识路两个大模型独立配置，提示词可直接查看与修改 |
-| 🔌 **连接测试** | 设置页内一键测试模型连通性 |
+| 🧩 **内置提示词** | 识图提示词随版本升级，不提供用户修改，避免误改导致识别不稳定 |
+| 🔌 **连接测试** | 设置页内一键测试识图模型与地图 Key 连通性 |
 
 ## 📱 应用截图
 <p align="center">
@@ -69,8 +71,9 @@
 - **语言**：Kotlin 1.9.24 / JavaScript (ES6+)
 - **架构**：原生 Android + WebView 混合开发
 - **UI**：自定义 H5 界面（暖纸主题）+ 原生布局（小组件 / 启动页）
-- **OCR**：原生 Tesseract（[Tesseract4Android](https://github.com/adaptech-cz/Tesseract4Android)）+ 前端 [Tesseract.js](https://github.com/naptha/tesseract.js)
-- **大模型**：识图 / 识路两个可配置的 LLM 接口（OpenAI 兼容协议）
+- **识图**：OpenAI 兼容视觉大模型（豆包 / 千问 / 智谱 / GPT 等可配置）
+- **识路**：百度地图 / 高德地图 Web 服务（真实路网驾车路线）
+- **云同步**：FastAPI + SQLite 多行表服务端（可选，自建）
 - **小组件**：Android AppWidget（`RemoteViews` + `SharedPreferences` 数据桥）
 - **网络**：INTERNET / ACCESS_NETWORK_STATE
 
@@ -81,7 +84,7 @@
 1. 前往 **Releases** 页面下载最新的 `app-release.apk`。
 2. 将 APK 传输到手机（或扫码下载）。
 3. 点击安装，允许「安装未知来源应用」。
-4. 打开「顺风·账本」，进入 **设置** 配置识图 / 识路大模型后即可使用。
+4. 打开「顺风·账本」，进入 **设置** 配置识图大模型与识路地图 Key 后即可使用。
 
 > 最低支持 Android 6.0（API 23）。
 
@@ -89,7 +92,7 @@
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/YOUR_ORG/shunfeng-ledger.git
+git clone https://github.com/guojiaxian/shunfeng-ledger.git
 cd shunfeng-ledger
 
 # 2. 配置签名（可选，仅发布 release 需要）
@@ -108,29 +111,34 @@ export SHUNFENG_KEY_PASSWORD=your_key_password
 
 ## 🚀 使用方法
 
-### 1. 配置大模型（首次必做）
+### 1. 配置识图与识路（首次必做）
 
-进入 **设置 → 识别引擎**：
+进入 **设置**：
 
-- **识图大模型**：用于解析订单截图，推荐智谱视觉模型（如 `glm-4.5v`）。
-- **识路大模型**：用于估算里程与耗时，推荐 `deepseek-chat` 等文本模型。
-- 分别填入 `Endpoint`、`Model`、`API Key`，可点击 **🔌 连接测试** 验证连通性。
-- 预设提示词已默认填入，可随时查看与修改。
+- **识图大模型**：用于解析订单截图，推荐智谱视觉模型（如 `glm-4.5v` / `glm-4.6v`）。
+- **识路**：二选一使用百度地图（AK + SK）或高德地图（Web 服务 Key），按真实路网估算里程与耗时。
+- 分别填入对应凭证，可点击 **🔌 连接测试** 验证连通性。
+- 识图提示词已内置在代码中，随版本升级，不提供用户修改。
 
 ### 2. 录入订单
 
 1. 首页点击「识别订单」。
 2. 选择或拍摄一张订单截图。
 3. 大模型自动识别出订单信息，**确认一次**即可入账。
-4. 认（多次）到账的订单可在订单列表中查看或修改。
+4. 识别或手动录入的订单可在流水/日历中查看、修改或删除。
 
 ### 3. 查看统计
 
 进入「统计」页查看：
 - 总收入、总利润、客单价、总里程、总单数、总天数。
 - 独享 / 拼座比例、里程分布、耗时分布图表。
+- 「足迹」页查看出行路网、地点词云、线路榜、跨区流向、时刻热力与里程单价散点。
 
-### 4. 桌面小组件
+### 4. 云端同步（可选）
+
+进入 **设置 → ☁️ 云端同步**，填入自建服务端地址与访问令牌，点「保存并同步」。服务端部署见 [server/README.md](server/README.md)。订单、地点缓存与地点合并会上云；API 密钥、电耗与同步凭证仅保留本机。
+
+### 5. 桌面小组件
 
 在桌面长按 → 添加「顺风·账本」小组件，即可实时查看今日数据。
 
@@ -156,12 +164,10 @@ shunfeng-ledger/
 │   │   ├── build.gradle.kts       # 模块构建脚本（含签名配置）
 │   │   └── src/main/
 │   │       ├── AndroidManifest.xml    # 组件与权限声明
-│   │       ├── assets/                # H5 前端 & OCR 训练数据
-│   │       │   ├── index.html         # 主界面（业务逻辑）
-│   │       │   └── tessdata/          # Tesseract 语言数据
+│   │       ├── assets/
+│   │       │   └── index.html         # 主界面（业务逻辑构建副本）
 │   │       ├── java/com/shunfeng/ledger/
 │   │       │   ├── MainActivity.kt    # 主入口 & WebView 桥接
-│   │       │   ├── OcrEngine.kt       # 原生 Tesseract OCR
 │   │       │   └── TodayWidgetProvider.kt  # 桌面小组件
 │   │       └── res/                   # 布局 / 资源 / 主题
 │   ├── build.gradle.kts           # 根构建脚本
@@ -185,8 +191,8 @@ shunfeng-ledger/
 ## 🔒 安全说明
 
 - **API Key**：请写在应用内设置页并保存在设备本地，**切勿提交到仓库**。
-- **签名密钥**：签名文件与密码通过环境变量注入，仓库中不存在真实密钥。
-- **数据隐私**：所有订单数据仅保存在设备本地，应用不采集、不上传任何用户数据。
+- **签名密钥**：签名文件与密码通过环境变量 / Gradle 属性注入，仓库中不存在真实密钥；CI 通过 Secrets 恢复 keystore。
+- **数据隐私**：默认仅保存在设备本地；启用云同步后订单、地点缓存与地点合并会发送到你自建的服务端。建议为服务端配置 HTTPS，避免明文传输。
 
 ## 📄 许可证
 

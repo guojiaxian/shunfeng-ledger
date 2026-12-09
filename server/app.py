@@ -20,6 +20,7 @@
 # 数据文件由 SHUNFENG_DB 指定（默认 ./shunfeng-ledger.db）
 # ============================================================
 import json
+import hmac
 import os
 import sqlite3
 import threading
@@ -227,7 +228,8 @@ def _check_rate(request: Request):
 
 
 def _check_auth(authorization: Optional[str]):
-    if authorization != f"Bearer {TOKEN}":
+    expected = "Bearer " + TOKEN
+    if not authorization or not hmac.compare_digest(authorization, expected):
         raise HTTPException(status_code=401, detail="令牌无效")
 
 

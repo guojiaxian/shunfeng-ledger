@@ -5,7 +5,7 @@
 ## 0. 前置要求
 
 - 阿里云轻量应用服务器，能 SSH 登录（root 或 sudo 用户）
-- 已安装 Python 3.8+（CentOS/Ubuntu 一般自带 `python3`，执行 `python3 --version` 确认）
+- 已安装 Python 3.6+（CentOS 7 自带 3.6 可直接使用；依赖版本已按 3.6 兼容固定）
 - 在阿里云控制台「防火墙 / 安全组」放行 TCP 端口 **8787**
 
 ## 1. 获取代码（git 方式，推荐）
@@ -13,12 +13,12 @@
 在服务器上直接 clone 仓库（整仓库，服务端代码位于 `server/` 子目录）：
 
 ```bash
-cd /root
+cd /root/applications
 # 私有仓库需要先配置凭据，见第 1.1 节
 git clone -b feature/cloud-sync https://github.com/guojiaxian/shunfeng-ledger.git shunfeng-ledger
 ```
 
-也可以继续用 scp 上传单个文件（scp server/app.py root@IP:/root/shunfeng-ledger/server/），但 git 方式便于回滚与版本追溯。
+也可以继续用 scp 上传单个文件（scp server/app.py root@IP:/root/applications/shunfeng-ledger/server/），但 git 方式便于回滚与版本追溯。
 
 ### 1.1 服务器访问 GitHub 的凭据（私有仓库必需）
 
@@ -27,6 +27,7 @@ git clone -b feature/cloud-sync https://github.com/guojiaxian/shunfeng-ledger.gi
 1. GitHub → Settings → Developer settings → Personal access tokens → Generate new token，勾选 repo 读权限（fine-grained 选 shunfeng-ledger 仓库，Contents: Read-only）
 2. clone 时把 token 放进 URL（只需输入一次，git 会记住）：
    ```bash
+   cd /root/applications
    git clone -b feature/cloud-sync https://<你的TOKEN>@github.com/guojiaxian/shunfeng-ledger.git shunfeng-ledger
    ```
 
@@ -36,6 +37,7 @@ git clone -b feature/cloud-sync https://github.com/guojiaxian/shunfeng-ledger.gi
 ssh-keygen -t ed25519 -N "" -f /root/.ssh/id_ed25519
 cat /root/.ssh/id_ed25519.pub
 # 把输出添加到：GitHub 仓库 → Settings → Deploy keys（不勾选 write）
+cd /root/applications
 git clone -b feature/cloud-sync git@github.com:guojiaxian/shunfeng-ledger.git shunfeng-ledger
 ```
 
@@ -43,8 +45,9 @@ git clone -b feature/cloud-sync git@github.com:guojiaxian/shunfeng-ledger.git sh
 
 ```bash
 ssh root@你的公网IP
-cd /root/shunfeng-ledger
+cd /root/applications/shunfeng-ledger/server
 python3 -m venv venv
+venv/bin/pip install --upgrade pip
 venv/bin/pip install -r requirements.txt
 
 # 生成一个访问令牌（妥善保存，App 设置里要填）
@@ -78,18 +81,22 @@ systemctl enable --now shunfeng-ledger
 systemctl status shunfeng-ledger     # 应显示 active (running)
 ```
 
+> 生产环境推荐不修改仓库模板，改用 systemd drop-in 覆盖真实令牌：
+> 在 `/etc/systemd/system/shunfeng-ledger.service.d/token.conf` 写入
+> `[Service]` 与 `Environment=SHUNFENG_TOKEN=真实令牌` 两行即可。
+
 日志查看：`journalctl -u shunfeng-ledger -f`
 
 ## 4. 每日自动备份（推荐）
 
 ```bash
-chmod +x /root/shunfeng-ledger/server/backup.sh
+chmod +x /root/applications/shunfeng-ledger/server/backup.sh
 crontab -e
 # 加入一行（每天 03:30 快照，保留最近 7 份）：
-30 3 * * * /root/shunfeng-ledger/server/backup.sh >> /root/shunfeng-ledger/server/backup.log 2>&1
+30 3 * * * /root/applications/shunfeng-ledger/server/backup.sh >> /root/applications/shunfeng-ledger/server/backup.log 2>&1
 ```
 
-备份输出在 `/root/shunfeng-ledger/server/backups/snapshot-日期.json`，可与 App 内「导出数据到文件」互为双保险。
+备份输出在 `/root/applications/shunfeng-ledger/server/backups/snapshot-日期.json`，可与 App 内「导出数据到文件」互为双保险。
 
 ## 5. App 侧配置
 
@@ -105,11 +112,15 @@ crontab -e
 
 ## 6. 常用运维
 
-也可以用管理脚本（已随服务端文件一起上传）：
+管理脚本位于 `server/scripts/`：
 
 ```bash
-chmod +x /root/shunfeng-ledger/sf.sh
-/root/shunfeng-ledger/sf.sh start | stop | restart | status | logs | enable | disable
+chmod +x /root/applications/shunfeng-ledger/server/scripts/*.sh
+/root/applications/shunfeng-ledger/server/scripts/start.sh
+/root/applications/shunfeng-ledger/server/scripts/stop.sh
+/root/applications/shunfeng-ledger/server/scripts/restart.sh
+/root/applications/shunfeng-ledger/server/scripts/status.sh
+/root/applications/shunfeng-ledger/server/scripts/logs.sh
 ```
 
 或直接用 systemctl：
@@ -117,13 +128,13 @@ chmod +x /root/shunfeng-ledger/sf.sh
 ```bash
 systemctl restart shunfeng-ledger        # 重启
 systemctl stop shunfeng-ledger           # 停止
-ls -lt /root/shunfeng-ledger/backups/    # 查看备份
+ls -lt /root/applications/shunfeng-ledger/server/backups/    # 查看备份
 ```
 
 ## 6.1 数据库结构（多行表，可直接 SQL 查询）
 
 ```bash
-sqlite3 /root/shunfeng-ledger/shunfeng-ledger.db
+sqlite3 /root/applications/shunfeng-ledger/server/shunfeng-ledger.db
 ```
 
 | 表 | 内容 | 关键列 |
@@ -151,20 +162,20 @@ SELECT rev, updated_at FROM meta;                                               
 - 后续加固（无需改代码，App 里把地址换成 https 即可）：
   1. 绑定域名 + Let's Encrypt 免费证书，前面加 nginx/Caddy 反代 8787；
   2. 或改用自签证书 + App 端证书锁定。
-- 服务端只暴露 `/api/health`、`/api/data` 三个接口，无其他攻击面；令牌泄露时在服务器改 `SHUNFENG_TOKEN` 后重启即可作废旧令牌。
+- 服务端只暴露 `/api/health`、`/api/data` 两个业务接口，无其他攻击面；令牌泄露时在服务器改 `SHUNFENG_TOKEN` 后重启即可作废旧令牌。
 
 ## 8. 日常更新（git pull 部署）
 
 开发端提交并推送后，服务器上一条命令完成发布：
 
 ```bash
-cd /root/shunfeng-ledger && git pull && server/scripts/restart.sh
+cd /root/applications/shunfeng-ledger && git pull && server/scripts/restart.sh
 ```
 
 需要回滚到历史版本时：
 
 ```bash
-cd /root/shunfeng-ledger
+cd /root/applications/shunfeng-ledger
 git log --oneline -10          # 找到目标提交
 git checkout <commit> -- server/ && server/scripts/restart.sh
 ```

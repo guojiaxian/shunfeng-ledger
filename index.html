@@ -10,8 +10,6 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="preload" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=Manrope:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'" />
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=Manrope:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" /></noscript>
-<!-- Tesseract.js OCR 引擎（本地打包，defer 不阻塞渲染） -->
-<script src="tesseract.min.js" defer></script>
 <style>
   /* ---------- Design Tokens ---------- */
   :root{
@@ -1697,12 +1695,12 @@
       <div class="ocr-wrap" id="ocrProgress">
         <div class="ocr-steps">
           <div class="ocr-step done" id="ocrStep1"><span class="tag">1</span>读取图片</div>
-          <div class="ocr-step" id="ocrStep2"><span class="tag">2</span>加载识别引擎（首次约 10-30s）</div>
+          <div class="ocr-step" id="ocrStep2"><span class="tag">2</span>压缩图片并准备识别</div>
           <div class="ocr-step" id="ocrStep3"><span class="tag">3</span>识别图中文字</div>
           <div class="ocr-step" id="ocrStep4"><span class="tag">4</span>解析订单信息</div>
         </div>
         <div class="ocr-bar"><div class="fill" id="ocrFill"></div></div>
-        <div class="ocr-tip" id="ocrTip">首次使用需要下载中文识别模型，请耐心等待…</div>
+        <div class="ocr-tip" id="ocrTip">首次使用请先在设置中配置识图大模型 API</div>
         <div class="hidden" id="ocrNoConfig" style="text-align:center; padding:6px 0 2px;">
           <div style="font-size:12.5px; color:var(--gold); margin-bottom:10px;">尚未配置大模型 API，无法识别图片</div>
           <button type="button" class="btn primary" id="ocrGoSettings" style="width:100%;">⚙️ 去设置大模型 API</button>
@@ -1918,7 +1916,7 @@
               <option value="qwen-vl-plus">通义千问视觉 · qwen-vl-plus（阿里云百炼）</option>
               <option value="qwen2.5-vl-72b-instruct">Qwen2.5-VL-72B（硅基流动 / OpenRouter 兼容）</option>
               <option value="glm-4.5v">智谱 GLM-4.5V（推理视觉模型，推荐）</option>
-              <option value="glm-4.6v">智谱 GLM-4.6V（推理视觉模型，已预填 Key）</option>
+              <option value="glm-4.6v">智谱 GLM-4.6V（推理视觉模型）</option>
               <option value="glm-4v-plus">智谱 GLM-4V-Plus（视觉模型）</option>
               <option value="glm-4v-flash">智谱 GLM-4V-Flash（免费视觉模型）</option>
               <option value="gpt-4o-mini">GPT-4o-mini（OpenAI 兼容）</option>
@@ -2228,7 +2226,7 @@ async function syncPushNow(){
       rev = (await res.json()).rev;
     }
     syncSaveSnapshot(rev, merged);
-    syncState.dirty = false; syncState.lastErr = ''; syncState.lastSyncAt = Date.now();
+    syncState.dirty = false; syncState.lastErr = ''; syncState.lastSyncAt = Date.now(); syncState.retryStep = 0;
     saveSyncMeta(); renderSyncStatus();
   }catch(e){
     syncState.lastErr = (e && e.message) || String(e);
@@ -2244,7 +2242,6 @@ function syncScheduleRetry(){
   saveSyncMeta();
   syncRetryTimer = setTimeout(()=>{
     syncRetryTimer = null;
-    syncState.retryStep = 0; saveSyncMeta();
     if(syncState.dirty) syncFlush(); else syncPull();
   }, SYNC_RETRY_STEPS[step] * 1000);
 }
@@ -2385,7 +2382,7 @@ function renderSyncStatus(){
   const el = document.getElementById('syncStatus');
   if(!el) return;
   if(!syncConfigured()){
-    el.innerHTML = '<span style="color:var(--text-tertiary);">未配置。填入服务器地址与令牌后点「保存并同步」，首次同步会把本机数据整体上传。</span>';
+    el.innerHTML = '<span style="color:var(--muted);">未配置。填入服务器地址与令牌后点「保存并同步」，首次同步会把本机数据整体上传。</span>';
     return;
   }
   const parts = [];
@@ -2611,7 +2608,7 @@ const overlay = $('#overlay');
 const form = $('#recForm');
 let editModeId = null;
 
-function openModal(id=null){
+function openModal(id=null, deleteMode=false){
   editModeId = id;
   form.reset();
   $('#confirmDelete').classList.add('hidden');
@@ -2644,6 +2641,7 @@ function openModal(id=null){
     $('#fDropoff').value = r.dropoff || '';
     $('#fNote').value = r.note || '';
     $('#btnDelete').classList.remove('hidden');
+    if(deleteMode) $('#confirmDelete').classList.remove('hidden');
   } else {
     $('#modalTitle').textContent = '记一笔';
     $('#fId').value = '';
@@ -4005,7 +4003,7 @@ function renderFoot(){
   noteBits.push('点击管理');
   $('#footNote').textContent = noteBits.join(' · ');
   $('#footNote').classList.toggle('pending', A.unresolved.length > 0);
-  renderFootCloud(A);
+  renderFootCloud();
   renderFootRank(A);
   renderFootMat(A);
   renderFootHeat(A);
@@ -5479,8 +5477,8 @@ function startOcr(file){
     const dataUrl = e.target.result;
     setStep(2);
     ocrFill.style.width = '15%';
-    ocrTip.textContent = '正在加载识别引擎（首次需下载中文模型，约 10-30s，后续会很快）…';
-    runTesseract(dataUrl);
+    ocrTip.textContent = '正在压缩图片…';
+    runOcrPipeline(dataUrl);
   };
   reader.readAsDataURL(file);
 }
@@ -5495,8 +5493,8 @@ function startOcrFromDataUrl(dataUrl){
   $('#modalTitle').textContent = '图片识别';
   setStep(2);
   ocrFill.style.width = '15%';
-  ocrTip.textContent = '正在加载识别引擎（首次需下载中文模型，约 10-30s，后续会很快）…';
-  runTesseract(dataUrl);
+  ocrTip.textContent = '正在压缩图片…';
+  runOcrPipeline(dataUrl);
 }
 
 /* 原生回调：收到外部分享的图片 → 自动 OCR 识别录入。
@@ -6004,7 +6002,6 @@ function applyOcrToForm(r){
   $('#fId').value = '';
   $('#btnDelete').classList.add('hidden');
   $('#confirmDelete').classList.add('hidden');
-  currentEditingId = null;
 
   // 平台
   setPlatform(r.platform || 'gaode');
@@ -6272,10 +6269,9 @@ Schema（所有字段都是 string 类型，字段缺失或无法识别时用空
 
 /* 设置面板：回填、保存、清空、预设模型一键填入（默认展开显示） */
 (function bindOcrSettings(){
-  // 回填（已迁移过：cfg.ocrKey/cfg.routeKey 等已存在）；
-  // 未自定义时，把内置默认提示词直接预填到输入框，方便用户查看与修改
+  // 识别配置回填：提示词已内置硬编码，此处只回填 Key / Endpoint / Model 等配置
   const cfg = loadOcrCfg();
-  // 首次使用（未配置过）：自动选中带预填 Key 的预设模型
+  // 首次使用（未配置过）：自动选中推荐预设模型（Key 仍需用户填写）
   const ocrPresetObj = LLM_PRESETS['glm-4.6v'];
   $('#ocrKey').value = cfg.ocrKey || '';
   $('#ocrEndpoint').value = cfg.ocrEndpoint || (ocrPresetObj && ocrPresetObj.endpoint) || '';
@@ -6567,8 +6563,8 @@ function normalizeLLMResult(j){
   };
 }
 
-/* ---------- 识别调度：识图大模型识别截图，识路大模型可选估算里程/耗时 ---------- */
-async function runTesseract(dataUrl){
+/* ---------- 识别调度：识图大模型识别截图，识路引擎可选估算里程/耗时 ---------- */
+async function runOcrPipeline(dataUrl){
   const cfg = loadOcrCfg();
   // 识图模型必须配置；识路引擎可选（未配置时跳过估算，里程/耗时由用户手动填写）
   const hasOcr = !!(cfg.ocrKey && cfg.ocrEndpoint && cfg.ocrModel);
@@ -6636,6 +6632,16 @@ function init(){
   refresh();
   // 已配置云端同步时，启动即拉取对齐（云端为空则把本机数据整体首传）
   if(syncConfigured()) syncPull();
+  // 多端一致性：前台每 60 秒轻量拉取一次；无本地未推送变更、且未打开弹窗时执行
+  setInterval(()=>{
+    if(!syncConfigured() || syncBusy || syncState.dirty) return;
+    if(document.visibilityState !== 'visible') return;
+    if(document.querySelector('.overlay.show')) return;
+    syncPull();
+  }, 60000);
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.visibilityState === 'visible' && syncConfigured() && !syncBusy && !syncState.dirty && !document.querySelector('.overlay.show')) syncPull();
+  });
 }
 init();
 </script>
