@@ -11,8 +11,8 @@ android {
         applicationId = "com.shunfeng.ledger"
         minSdk = 23
         targetSdk = 34
-        versionCode = 60
-        versionName = "3.0.0"
+        versionCode = 61
+        versionName = "3.0.1"
     }
 
     signingConfigs {
