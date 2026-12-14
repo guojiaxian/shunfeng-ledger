@@ -703,6 +703,8 @@
     opacity:0; pointer-events:none; transition: opacity .25s var(--ease);
   }
   .overlay.show{ opacity:1; pointer-events:auto; }
+  /* 输入法弹出：底部让出键盘高度（--kb），居中弹窗整体上移，避免输入框被键盘遮挡 */
+  .overlay.kb-open{ padding-bottom: calc(14px + var(--kb, 0px)); }
   .modal{
     width:100%; max-width: 520px;
     margin:auto;   /* 内容超出时可滚动且顶部不被裁切 */
@@ -6616,21 +6618,57 @@ async function runOcrPipeline(dataUrl){
   }
 }
 
-/* ---------- 输入法弹出时自动滚动聚焦输入框到可见区域 ---------- */
-if(window.visualViewport){
-  window.visualViewport.addEventListener('resize', ()=>{
-    const el = document.activeElement;
-    if(!el || el === document.body) return;
-    if(el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'){
-      const rect = el.getBoundingClientRect();
-      const vv = window.visualViewport;
-      // 输入框底部是否在可视区域之下（被键盘遮挡）
-      if(rect.bottom > vv.height){
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      }
-    }
-  });
+/* ---------- 输入法弹出：弹窗上移 + 聚焦输入框滚入可见区域 ----------
+   键盘高度来源：优先原生注入的 __onKeyboard（沉浸式 WebView 不会自动缩小窗口），
+   浏览器或支持动态视口的 WebView 退回 visualViewport 差值。
+   键盘弹出时给 .overlay 加 .kb-open，CSS 把弹窗底部内边距让给键盘，弹窗整体上移。 */
+let kbHeight = 0;
+let kbFromNative = false;
+
+function scrollFocusedIntoView(){
+  const el = document.activeElement;
+  if(!el) return;
+  const tag = (el.tagName || '').toUpperCase();
+  if(tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return;
+  el.scrollIntoView({ block:'center', behavior:'smooth' });
 }
+
+function applyKeyboardHeight(h){
+  kbHeight = Math.max(0, Math.round(Number(h) || 0));
+  document.documentElement.style.setProperty('--kb', kbHeight + 'px');
+  document.querySelectorAll('.overlay').forEach(ov => {
+    ov.classList.toggle('kb-open', kbHeight > 0 && ov.classList.contains('show'));
+  });
+  if(kbHeight > 0){
+    // 等键盘动画结束、弹窗完成上移后再滚动，避免按旧位置计算
+    setTimeout(scrollFocusedIntoView, 80);
+  }
+}
+
+window.__onKeyboard = function(h){
+  const v = Math.max(0, Math.round(Number(h) || 0));
+  if(v > 0) kbFromNative = true;   // 原生已能检测到键盘；高度以原生为准
+  applyKeyboardHeight(v);
+};
+
+if(window.visualViewport){
+  const vv = window.visualViewport;
+  const syncFromVisualViewport = () => {
+    if(kbFromNative) return;
+    // 布局视口底部被键盘盖住的高度（浏览器地址栏伸缩高度较小，忽略）
+    const covered = window.innerHeight - (vv.height + vv.offsetTop);
+    applyKeyboardHeight(covered > 120 ? covered : 0);
+  };
+  vv.addEventListener('resize', syncFromVisualViewport);
+  vv.addEventListener('scroll', syncFromVisualViewport);
+}
+
+// 键盘已弹出时继续点其他输入框不会触发视口 resize，这里补一次滚动
+document.addEventListener('focusin', e => {
+  if(kbHeight <= 0) return;
+  if(!e.target || !e.target.matches('input, textarea, select')) return;
+  setTimeout(scrollFocusedIntoView, 60);
+});
 
 /* ---------- Init ---------- */
 function init(){

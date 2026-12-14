@@ -23,6 +23,7 @@
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"
             android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.ShunfengLedger">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

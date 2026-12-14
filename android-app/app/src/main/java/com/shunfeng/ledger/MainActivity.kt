@@ -36,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import kotlin.math.roundToInt
 
 class MainActivity : AppCompatActivity() {
 
@@ -46,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var webViewReady = false
     private var statusBarPx = 0
     private var navBarPx = 0
+    private var lastKbCss = -1
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val fileChooserRequest = 1001
@@ -98,6 +100,15 @@ class MainActivity : AppCompatActivity() {
             // 兜底：部分 MIUI 版本 inset 为 0，回退到系统资源尺寸
             if (statusBarPx == 0) statusBarPx = sysDimen("status_bar_height")
             if (navBarPx == 0) navBarPx = sysDimen("navigation_bar_height")
+            // 输入法弹出/收起：把键盘高度（CSS px）通知网页，让编辑弹窗上移避开键盘。
+            // 沉浸式 WebView 不会因键盘重排窗口，只能由原生把 IME inset 传给前端。
+            val kbPx = if (insets.isVisible(WindowInsetsCompat.Type.ime()))
+                insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+            val kbCss = (kbPx / resources.displayMetrics.density).roundToInt()
+            if (kbCss != lastKbCss) {
+                lastKbCss = kbCss
+                eval("window.__onKeyboard && window.__onKeyboard($kbCss);")
+            }
             applyInsetsToWeb()
             WindowInsetsCompat.CONSUMED
         }
