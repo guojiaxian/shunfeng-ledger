@@ -754,6 +754,22 @@
   .field label{ display:block; font-size:11px; letter-spacing:.16em; text-transform:uppercase; color: var(--muted); margin-bottom:7px; font-weight:600;}
   .field .req{ color: var(--gold);}
 
+  /* 起终点：手动定位（输入框 + 定位按钮 + 定位状态） */
+  .loc-row{ display:flex; gap:8px; align-items:stretch; }
+  .loc-row .input{ flex:1; min-width:0; }
+  .loc-btn{
+    appearance:none; cursor:pointer; flex:none;
+    display:flex; align-items:center; justify-content:center; gap:4px;
+    padding:0 13px; border-radius: var(--r-md);
+    border:1px solid rgba(230,168,35,.45); background: rgba(230,168,35,.1);
+    color: var(--gold-deep); font-family:inherit; font-size:12px; font-weight:800;
+    transition: border-color .2s var(--ease), background .2s var(--ease);
+  }
+  .loc-btn:hover{ border-color: var(--gold); background: rgba(230,168,35,.18); }
+  .loc-hint{ margin-top:6px; font-size:11px; line-height:1.5; color: var(--muted); word-break:break-all; }
+  .loc-hint.ok{ color: var(--green); }
+  .loc-hint.warn{ color: var(--gold-deep); }
+
   .pf-pick{ display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
   .pf-opt{
     appearance:none; cursor:pointer;
@@ -1249,6 +1265,12 @@
   }
   .pm-coord{ font-size:10.5px; color:var(--muted); margin-bottom:6px; word-break:break-all; font-family:'Manrope', system-ui, sans-serif; }
   .pm-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:8px; }
+  .pm-sec + .pm-sec{ margin-top:16px; }
+  .pm-sec-head{ display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:8px; }
+  .pm-sec-head b{ font-size:12.5px; color:var(--paper); }
+  .pm-sec-head b.warn{ color:var(--gold-deep); }
+  .pm-sec-head span{ font-size:10.5px; color:var(--muted); }
+  .pm-go{ font-size:10px; font-weight:800; color:var(--gold-deep); text-align:right; }
   .pm-cell{
     appearance:none; cursor:pointer; text-align:left; min-width:0;
     border:1px solid var(--line); border-radius:10px; background:var(--ink-3);
@@ -1799,11 +1821,19 @@
 
       <div class="field">
         <label>起点</label>
-        <input type="text" class="input" id="fPickup" placeholder="从哪里出发" />
+        <div class="loc-row">
+          <input type="text" class="input" id="fPickup" placeholder="从哪里出发" />
+          <button type="button" class="loc-btn" id="fPickupLocate">定位</button>
+        </div>
+        <div class="loc-hint" id="fPickupHint"></div>
       </div>
       <div class="field">
         <label>终点</label>
-        <input type="text" class="input" id="fDropoff" placeholder="到哪里" />
+        <div class="loc-row">
+          <input type="text" class="input" id="fDropoff" placeholder="到哪里" />
+          <button type="button" class="loc-btn" id="fDropoffLocate">定位</button>
+        </div>
+        <div class="loc-hint" id="fDropoffHint"></div>
       </div>
 
       <div class="field">
@@ -2038,7 +2068,7 @@
 <div class="overlay" id="placeMgrOverlay">
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-head">
-      <h3 class="serif">地点管理</h3>
+      <h3 class="serif" id="placeMgrTitle">地点管理</h3>
       <button class="close" id="placeMgrClose" aria-label="关闭">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
       </button>
@@ -2664,6 +2694,7 @@ function openModal(id=null, deleteMode=false){
     $('#fDate').value = fmtDate(now);
     $('#fTime').value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
   }
+  updateOrderLocHints();   // 同步显示起终点当前的定位状态
   overlay.classList.add('show');
   setTimeout(()=> $('#fAmount').focus(), 200);
 }
@@ -3821,10 +3852,14 @@ async function queueFootGeocode(){
   let ok = 0;
   for(const n of todo){
     try{
-      placeCache[n] = await footResolve(n, region, key);
+      const resolved = await footResolve(n, region, key);
+      // 请求期间用户可能已手动定位：手动结果优先，不被自动解析覆盖
+      if(placeCache[n] && placeCache[n].manual){ footPending.delete(n); continue; }
+      placeCache[n] = resolved;
       footRetries.delete(n);
       ok++;
     }catch(e){
+      if(placeCache[n] && placeCache[n].manual){ footPending.delete(n); continue; }   // 已手动定位，失败结果不覆盖
       console.log('[footGeo]', n, '→', String(e && e.message || e).slice(0, 90));
       // 失败重试（每名最多 3 次，防止引擎瞬时错误/限流），3 次后本会话放弃（内存置 null，不持久化）
       const t = (footRetries.get(n) || 0) + 1;
@@ -3842,6 +3877,7 @@ async function queueFootGeocode(){
   if(ok > 0){
     footDirty = true;
     if($('#view-foot').classList.contains('active')){ renderFoot(); toast(`足迹：新定位 ${ok} 个地点`); }
+    if(overlay.classList.contains('show')) updateOrderLocHints();   // 编辑弹窗开着时同步刷新定位状态
   }
 }
 
@@ -4011,12 +4047,13 @@ function renderFoot(){
   $('#fkDist').textContent = Math.round(A.kpis.dist);
   $('#tabCountFoot').textContent = A.kpis.locations;
   const noGeoKey = !(loadOcrCfg().amapKey || '').trim();
+  const pendCount = pendingPlaceNames().size;   // 与地点管理「待定位」分区口径一致
   const noteBits = [];
   if(noGeoKey) noteBits.push('未配置高德 Key，地点暂无法定位（设置 → 识路）');
-  if(A.unresolved.length) noteBits.push(`${A.unresolved.length} 个地点待定位`);
+  if(pendCount) noteBits.push(`${pendCount} 个地点待定位`);
   noteBits.push('点击管理');
   $('#footNote').textContent = noteBits.join(' · ');
-  $('#footNote').classList.toggle('pending', A.unresolved.length > 0);
+  $('#footNote').classList.toggle('pending', pendCount > 0);
   renderFootCloud();
   renderFootRank(A);
   renderFootMat(A);
@@ -4828,6 +4865,62 @@ function bindFootPending(){
 /* ---------- 地点管理（出行路网 · 列表 / 搜索 / 地图选点） ---------- */
 const placeMgrOverlay = $('#placeMgrOverlay');
 let ppm = null;   // 选点器状态 { name, resolved, district, lng, lat, map, marker }
+let ppmSource = 'mgr';   // 调用来源：mgr=地点管理；order=账单编辑页
+let ppmFieldId = null;   // 来源为订单时的输入框 id（fPickup / fDropoff）
+
+/* 待定位地点：订单里实际使用、但没有可用坐标（或坐标被剔除/可疑）的地点 */
+function pendingPlaceNames(){
+  const set = new Set();
+  DB.forEach(r => [r.pickup, r.dropoff].forEach(n => {
+    if(!n) return;
+    const c = placeCache[n];
+    if(c && c.ignored) return;   // 已忽略：不参与定位
+    if(c && isFinite(c.lng) && isFinite(c.lat) && !footCacheSuspect(n, c)) return;
+    set.add(n);
+  }));
+  // 聚合时被判为坏点、未上图的地点也算待定位
+  (footData && Array.isArray(footData.unresolved) ? footData.unresolved : []).forEach(n => {
+    const c = placeCache[n];
+    if(c && c.ignored) return;
+    if(c && c.manual && isFinite(c.lng) && isFinite(c.lat)) return;   // 手动定位不受离群剔除，直接视为已上图
+    set.add(n);
+  });
+  return set;
+}
+function placeUseCounts(){
+  const m = new Map();
+  DB.forEach(r => {
+    if(r.pickup) m.set(r.pickup, (m.get(r.pickup) || 0) + 1);
+    if(r.dropoff) m.set(r.dropoff, (m.get(r.dropoff) || 0) + 1);
+  });
+  return m;
+}
+/* 起终点输入框下方的定位状态文案 */
+function placeLocState(name){
+  if(!name) return { text:'', cls:'' };
+  const c = placeCache[name];
+  if(c && c.ignored) return { text:'该地点已忽略：统计保留，地图不绘制；点击“定位”可恢复', cls:'warn' };
+  if(c && isFinite(c.lng) && isFinite(c.lat)){
+    const extra = c.resolved && c.resolved !== name ? ` · ${c.resolved}` : '';
+    const dist = (typeof c.district === 'string' && c.district) ? ` · ${c.district}` : '';
+    return { text:`已定位${extra}${dist}${c.manual ? '（手动）' : ''}`, cls:'ok' };
+  }
+  if(c === null) return { text:'自动定位失败，可点击“定位”手动选择位置', cls:'warn' };
+  return { text:'尚未定位，可点击“定位”手动选择位置', cls:'' };
+}
+function updateOrderLocHint(fieldId){
+  const input = fieldId && $('#' + fieldId);
+  const hint = fieldId && $('#' + fieldId + 'Hint');
+  if(!input || !hint) return;
+  const st = placeLocState(input.value.trim());
+  hint.textContent = st.text;
+  hint.className = 'loc-hint' + (st.cls ? ' ' + st.cls : '');
+  hint.style.display = st.text ? '' : 'none';
+}
+function updateOrderLocHints(){
+  updateOrderLocHint('fPickup');
+  updateOrderLocHint('fDropoff');
+}
 function placeMgrRows(){
   const nodes = new Map((footData ? footData.nodes : []).map(n => [n.name, n]));
   // 按合并主名称聚合：合并后管理页直接显示合并结果（一条），次数为组内合计
@@ -4861,26 +4954,56 @@ function placeMgrRows(){
 function renderPlaceMgr(){
   const body = $('#placeMgrBody');
   const rows = placeMgrRows();
-  if(!rows.length){
+  const pending = pendingPlaceNames();
+  const use = placeUseCounts();
+  const kw = ($('#placeMgrFilter').value || '').trim().toLowerCase();
+  const hit = (...vals) => !kw || vals.some(v => String(v || '').toLowerCase().includes(kw));
+
+  // 待定位：逐个地点展示（不按合并分组），每个都能直接点开手动定位
+  const pendingNames = [...pending]
+    .filter(n => hit(n, placeCache[n] && placeCache[n].resolved))
+    .sort((a, b) => (use.get(b) || 0) - (use.get(a) || 0) || a.localeCompare(b));
+  // 已定位 / 已忽略：沿用合并分组；主名称待定位的已在上方逐个展示，避免重复
+  const restRows = rows.filter(r => !pending.has(r.name));
+
+  if(!pendingNames.length && !restRows.length){
     body.innerHTML = '<div class="fp-empty">暂无地点——记录订单时填写上车/下车地点后，这里会自动长出列表。</div>';
     return;
   }
-  // 网格布局：每行 3~4 个，仅显示 地点 / 是否定位 / 上下车次数；点击直接进入重新定位（合并模式下点选多个进行合并）
-  const grid = '<div class="pm-grid">' + rows.map(r => {
-    const c = r.c;
-    const located = c && isFinite(c.lng) && !c.ignored;
-    const dotCls = c && c.ignored ? 'ign' : located ? 'ok' : 'bad';
-    const stTxt = c && c.ignored ? '已忽略' : located ? '已定位' : '未定位';
-    const nm = escapeHtml(r.name);
-    const p = r.node ? r.node.p : 0, dr = r.node ? r.node.dr : 0;
-    const nAlias = r.members.length - 1;
-    const tip = (nAlias > 0 ? `已合并 ${r.members.length} 个地点（含别名：${r.members.filter(n => n !== r.name).join('、')}）` : (pmMergeMode ? '点选以合并' : '点击重新定位')) + `：${r.name}`;
-    const selCls = pmMergeMode && pmSel.has(r.name) ? ' sel' : '';
-    return `<button type="button" class="pm-cell${selCls}" data-name="${nm}" title="${escapeHtml(tip)}">
-      <span class="nm">${nm}${nAlias > 0 ? `<i class="mflag" title="含 ${nAlias} 个已合并别名">合${nAlias}</i>` : ''}</span>
-      <span class="meta"><span class="st"><i class="dot ${dotCls}"></i>${stTxt}</span><span class="cnt">上${p} · 下${dr}</span></span>
-    </button>`;
-  }).join('') + '</div>';
+
+  let html = '';
+  if(pendingNames.length){
+    html += `<div class="pm-sec">
+      <div class="pm-sec-head"><b class="warn">待定位 · ${pendingNames.length}</b><span>点击地点即可手动定位</span></div>
+      <div class="pm-grid">` + pendingNames.map(n => {
+        const c = placeCache[n];
+        const reason = c === null ? '自动定位失败' : (c && isFinite(c.lng) ? '坐标可疑待核实' : '尚未定位');
+        return `<button type="button" class="pm-cell" data-name="${escapeHtml(n)}" title="${escapeHtml('手动定位：' + n)}">
+          <span class="nm">${escapeHtml(n)}</span>
+          <span class="meta"><span class="st"><i class="dot bad"></i>${reason}</span><span class="cnt">${use.get(n) || 0} 次</span></span>
+          <span class="pm-go">手动定位 ›</span>
+        </button>`;
+      }).join('') + '</div></div>';
+  }
+  if(restRows.length){
+    html += `<div class="pm-sec">
+      <div class="pm-sec-head"><b>已定位 / 已忽略 · ${restRows.length}</b><span>点击可重新定位</span></div>
+      <div class="pm-grid">` + restRows.map(r => {
+        const c = r.c;
+        const located = c && isFinite(c.lng) && !c.ignored;
+        const dotCls = c && c.ignored ? 'ign' : located ? 'ok' : 'bad';
+        const stTxt = c && c.ignored ? '已忽略' : located ? '已定位' : '未定位';
+        const nm = escapeHtml(r.name);
+        const p = r.node ? r.node.p : 0, dr = r.node ? r.node.dr : 0;
+        const nAlias = r.members.length - 1;
+        const tip = (nAlias > 0 ? `已合并 ${r.members.length} 个地点（含别名：${r.members.filter(n => n !== r.name).join('、')}）` : (pmMergeMode ? '点选以合并' : '点击重新定位')) + `：${r.name}`;
+        const selCls = pmMergeMode && pmSel.has(r.name) ? ' sel' : '';
+        return `<button type="button" class="pm-cell${selCls}" data-name="${nm}" title="${escapeHtml(tip)}">
+          <span class="nm">${nm}${nAlias > 0 ? `<i class="mflag" title="含 ${nAlias} 个已合并别名">合${nAlias}</i>` : ''}</span>
+          <span class="meta"><span class="st"><i class="dot ${dotCls}"></i>${stTxt}</span><span class="cnt">上${p} · 下${dr}</span></span>
+        </button>`;
+      }).join('') + '</div></div>';
+  }
   // 已合并分组（可解除）
   let groups = '';
   if(mergeGroups().size){
@@ -4890,10 +5013,12 @@ function renderPlaceMgr(){
         <button type="button" class="pm-unmerge" data-root="${escapeHtml(root)}">解除</button>
       </div>`).join('') + '</div>';
   }
-  body.innerHTML = grid + groups;
+  body.innerHTML = html + groups;
 }
 function openPlaceMgr(){
   ppmClosePicker(true);
+  ppmSource = 'mgr'; ppmFieldId = null;
+  $('#placeMgrTitle').textContent = '地点管理';
   pmSetMergeMode(false);   // 每次打开回到普通模式
   $('#placeMgrFilter').value = '';   // 清空上次筛选，保证打开时显示全部地点
   renderPlaceMgr();
@@ -4902,6 +5027,8 @@ function openPlaceMgr(){
 function closePlaceMgr(){
   placeMgrOverlay.classList.remove('show');
   ppmClosePicker(true);
+  ppmSource = 'mgr'; ppmFieldId = null;
+  $('#placeMgrTitle').textContent = '地点管理';
 }
 function ppmUpdateCoord(){
   if(!ppm) return;
@@ -4954,7 +5081,7 @@ function ppmInitMap(start){
     if(ok) init();
   });
 }
-function openPlacePicker(name){
+function openPlacePicker(name, opts){
   const c = placeCache[name];
   const mc = footMedianCenter();
   const start = (c && isFinite(c.lng)) ? [+c.lng, +c.lat] : (mc ? [mc.lng, mc.lat] : [113.665412, 34.757975]);
@@ -4964,6 +5091,12 @@ function openPlacePicker(name){
     district: (c && c.district) || '',
     map: null, marker: null,
   };
+  ppmSource = (opts && opts.source) || 'mgr';
+  ppmFieldId = (opts && opts.fieldId) || null;
+  $('#placeMgrTitle').textContent = ppmSource === 'order' ? '手动定位' : '重新定位';
+  $('#ppBack').textContent = ppmSource === 'order' ? '‹ 返回编辑' : '‹ 返回列表';
+  // 从账单编辑页打开时，选点器叠在编辑弹窗之上；先显示容器，地图才能拿到正确尺寸
+  if(ppmSource === 'order') placeMgrOverlay.classList.add('show');
   $('#ppName').textContent = name;
   $('#ppSearchKw').value = name.length > 12 ? '' : name;
   $('#ppCands').innerHTML = '';
@@ -4975,6 +5108,21 @@ function openPlacePicker(name){
   $('#placeMgrOverlay .modal').scrollTop = 0;
   ppmUpdateCoord();
   ppmInitMap(start);
+}
+/* 退出选点器：区分「地点管理」与「账单编辑页」两个入口 */
+function ppmExitPicker(){
+  const fromOrder = ppmSource === 'order';
+  const fieldId = ppmFieldId;
+  ppmSource = 'mgr'; ppmFieldId = null;
+  $('#placeMgrTitle').textContent = '地点管理';
+  $('#ppBack').textContent = '‹ 返回列表';
+  ppmClosePicker(true);
+  if(fromOrder){
+    placeMgrOverlay.classList.remove('show');
+    updateOrderLocHint(fieldId);   // 返回编辑页时刷新该字段的定位状态
+  }else{
+    renderPlaceMgr();
+  }
 }
 async function ppmSearch(){
   if(!ppm) return;
@@ -5014,17 +5162,19 @@ async function ppmSearch(){
 }
 function ppmConfirm(){
   if(!ppm) return;
-  placeCache[ppm.name] = {
+  const name = ppm.name, resolved = ppm.resolved;
+  placeCache[name] = {
     lng: ppm.lng, lat: ppm.lat,
     district: ppm.district || '',
     resolved: ppm.resolved || ppm.name,
     manual: true,   // 手动确认：不受离群剔除，也不被自动解析覆盖
   };
-  persistPlaceCache();
-  footRetries.delete(ppm.name);
-  const name = ppm.name, resolved = ppm.resolved;
-  ppmClosePicker(false);
-  renderFoot();
+  persistPlaceCache();   // 写入本地并标记云同步（2s 防抖推送）
+  footPending.delete(name);   // 若自动解析正在进行，返回后也不会覆盖手动结果
+  footRetries.delete(name);
+  footDirty = true;
+  renderFoot();          // 先刷新聚合（待定位判定依赖 footData.unresolved），再返回来源页
+  ppmExitPicker();
   toast(`已更新定位：${name} → ${resolved}`);
 }
 let pmMergeMode = false;
@@ -5049,6 +5199,15 @@ function pmOpenMergeDlg(){
       <span class="nm">${escapeHtml(n)}</span><span class="u">${use.get(n) || 0} 次</span></label>`).join('');
   $('#pmMergeDlg').style.display = 'block';
   $('#pmMergeDlg').scrollIntoView({ block: 'nearest' });
+}
+/* 账单编辑页：起终点手动定位入口 */
+function openOrderLocate(fieldId){
+  const input = $('#' + fieldId);
+  if(!input) return;
+  const name = input.value.trim();
+  if(!name){ toast(`请先填写${fieldId === 'fPickup' ? '起点' : '终点'}名称`, 'err'); input.focus(); return; }
+  input.blur();   // 收起键盘，给选点器留出完整空间
+  openPlacePicker(name, { source:'order', fieldId });
 }
 function bindPlaceMgr(){
   $('#placeMgrClose').addEventListener('click', closePlaceMgr);
@@ -5091,11 +5250,17 @@ function bindPlaceMgr(){
     renderPlaceMgr(); renderFootCloud();
     toast(`已合并 ${names.length} 个地点为「${keep.value}」（仅词云生效）`);
   });
-  $('#ppBack').addEventListener('click', () => ppmClosePicker(false));
-  $('#ppCancel').addEventListener('click', () => ppmClosePicker(false));
+  $('#ppBack').addEventListener('click', ppmExitPicker);
+  $('#ppCancel').addEventListener('click', ppmExitPicker);
   $('#ppSave').addEventListener('click', ppmConfirm);
   $('#ppSearchBtn').addEventListener('click', ppmSearch);
   $('#ppSearchKw').addEventListener('keydown', e => { if(e.key === 'Enter') ppmSearch(); });
+  // 账单编辑页：起终点定位按钮 + 输入变化时刷新定位状态
+  $('#fPickupLocate').addEventListener('click', () => openOrderLocate('fPickup'));
+  $('#fDropoffLocate').addEventListener('click', () => openOrderLocate('fDropoff'));
+  ['fPickup', 'fDropoff'].forEach(id => {
+    $('#' + id).addEventListener('input', () => updateOrderLocHint(id));
+  });
 }
 
 /* ---------- 足迹页事件绑定与生成图片 ---------- */
