@@ -2121,7 +2121,7 @@
    数据持久化: localStorage
    ============================================================ */
 
-const APP_VERSION = '3.1.0';          // 与 build.gradle.kts 中 versionName 同步
+const APP_VERSION = '3.2.0';          // 与 build.gradle.kts 中 versionName 同步
 const STORE_KEY = 'shunfeng_ledger_v2';
 
 const PF_META = {
@@ -2947,20 +2947,12 @@ function drawTrend(){
   const n = cycles.length;
   const labels = cycles.map(c => `${mdTxt(c.start)}–${mdTxt(c.end)}`);
 
-  const gaodeSeries = [];
-  const didiSeries = [];
-  const totalSeries = [];
-  cycles.forEach(c => {
+  // 仅统计合计收入
+  const totalSeries = cycles.map(c => {
     const sKey = fmtDate(c.start), eKey = fmtDate(c.end);
-    let g = 0, dd = 0;
-    DB.forEach(r => {
-      if(r.date >= sKey && r.date <= eKey){
-        if(r.platform === 'gaode') g += orderIncome(r); else dd += orderIncome(r);
-      }
-    });
-    gaodeSeries.push(g);
-    didiSeries.push(dd);
-    totalSeries.push(g + dd);
+    let sum = 0;
+    DB.forEach(r => { if(r.date >= sKey && r.date <= eKey) sum += orderIncome(r); });
+    return sum;
   });
 
   const W = 720, H = 220, padL=44, padR=14, padT=18, padB=28;
@@ -2987,8 +2979,6 @@ function drawTrend(){
   const areaPath = n > 1
     ? `${totalPath} L ${xAt(n-1).toFixed(1)} ${yAt(0)} L ${xAt(0).toFixed(1)} ${yAt(0)} Z`
     : '';
-  const gaodePath = n > 1 ? smoothPath(toPts(gaodeSeries)) : '';
-  const didiPath = n > 1 ? smoothPath(toPts(didiSeries)) : '';
 
   // x labels (sparse)
   let xLabels = '';
@@ -3027,8 +3017,6 @@ function drawTrend(){
     </defs>
     ${grid}
     <path d="${areaPath}" fill="url(#areaG)"/>
-    <path d="${gaodePath}" fill="none" stroke="#2E8B7E" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>
-    <path d="${didiPath}" fill="none" stroke="#D9682A" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>
     <path d="${totalPath}" fill="none" stroke="#E6A823" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
     ${dots}
     ${peak}
@@ -3036,9 +3024,7 @@ function drawTrend(){
   </svg>`;
 
   legend.innerHTML = `
-    <div class="li"><span class="sw" style="background:#E6A823"></span>合计 <b>¥${money(totalSeries.reduce((a,b)=>a+b,0))}</b></div>
-    <div class="li"><span class="sw" style="background:#2E8B7E"></span>高德</div>
-    <div class="li"><span class="sw" style="background:#D9682A"></span>滴滴</div>`;
+    <div class="li"><span class="sw" style="background:#E6A823"></span>合计 <b>¥${money(totalSeries.reduce((a,b)=>a+b,0))}</b></div>`;
 }
 
 /* 单调三次插值（Fritsch–Carlson）转三次贝塞尔：曲线顺滑且不产生过冲 */
